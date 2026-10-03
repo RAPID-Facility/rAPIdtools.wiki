@@ -1,0 +1,1 @@
+rAPIdtools is developed by the [NHERI RAPID Facility](https://rapid.designsafe-ci.org/) and released under the BSD-3-Clause license. Found a problem on this page? [Open an issue](https://github.com/RAPID-Facility/rAPIdtools/issues) or edit the page directly.
