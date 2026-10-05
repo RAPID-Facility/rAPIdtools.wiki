@@ -61,6 +61,7 @@ A [`Pipeline`](https://rapid-facility.github.io/rAPIdtools/api/generated/rapidto
 | `EXTRACT_IMAGERY` | `AerialImageryExtractor`, `GoogleStreetViewImageExtractor`, `MapillaryImageExtractor`, `MapillaryObjectImageExtractor` attach imagery to assets. |
 | `REGULARIZE` | `BuildingRegularizer`, `RoadwayRegularizer` clean geometries. |
 | `SEGMENT` | `SAM3ImageSegmenter` masks the attached images. |
+| `VERIFY` | `DetectionVerifier` shows each discovered object's closest crops to a model and removes what is not the requested class. |
 | `ANALYZE` | `AssetAnalyzer` writes model answers to attributes. |
 | `EXPORT` / `CUSTOM` | Your own callables; unknown steps run last. |
 

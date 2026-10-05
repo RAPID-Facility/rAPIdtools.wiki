@@ -94,20 +94,23 @@ pipeline = rt.Pipeline([
     rt.MapillaryFeatureExtractor(
         classes=['vehicles'],            # plain English or exact Mapillary labels
         access_token=token, region=region,
-        start_date='', end_date='',
+        start_date='2026-08-01', end_date='2026-08-31',   # one survey window
         frame_spacing_m=3.0,             # one frame every 3 m is enough to triangulate
-        min_observations=2,              # drop single-frame sightings
-        cluster_radius_m=4.0,
+        min_observations=3,              # seen in at least three frames
         camera_height_m=2.4,             # roof-mounted rig on the RAPID vehicle
-        frame_batch_size=200,
+        reid=True,                       # merge look-alikes from repeated passes
     ),
     rt.MapillaryObjectImageExtractor(
         save_directory='output/crops', access_token=token,
         max_images_per_asset=2, image_size='2048', crop_buffer='40%',
-        overlay_asset_outline=True, outline_shape='corners', outline_color='#00ffff',
+        overlay_asset_outline=True, outline_shape='rotated_bbox', outline_color='red',
+    ),
+    rt.DetectionVerifier(                # drops what a model says is not a vehicle
+        load('gemini', model_id='gemini-3.5-flash-lite'),   # reads GOOGLE_API_KEY
+        min_visible_fraction=0.5,
     ),
     rt.AssetAnalyzer(
-        load('gemini', model_id='gemini-3.8-flash'),         # reads GOOGLE_API_KEY
+        load('gemini', model_id='gemini-3.8-flash'),
         prompt='Return JSON with "condition": intact, damaged, debris or unclear.',
         max_workers=4, generation=GenerationConfig(json_mode=True, temperature=0.0),
     ),
@@ -119,24 +122,34 @@ vehicles.to_geojson('vehicles.geojson', ignore_properties=['image_assets'])
 
 How it works:
 
-1. **Listing and clipping.** Mapillary's coverage tiles are about 2 km wide, so a listing for a small box returns far more frames than the box holds. The extractor keeps only cameras inside `region`, then thins each sequence to one frame per `frame_spacing_m`. If you call `MapillaryClient.fetch_images_in_bbox` yourself, clip with `ImageCollection.filter_by_bbox` and thin with `rapidtools.processing.street_localization.thin_frames`.
+1. **Listing and clipping.** Mapillary's coverage tiles are about 2 km wide, so a listing for a small box returns far more frames than the box holds. The extractor keeps only cameras inside `region` and the date window, then thins each sequence to one frame per `frame_spacing_m`. If you call `MapillaryClient.fetch_images_in_bbox` yourself, clip with `ImageCollection.filter_by_bbox` and thin with `rapidtools.processing.street_localization.thin_frames`.
 2. **Ego-vehicle filter.** The camera car sits at the same place in every frame of a sequence while a parked car drifts across the frame. Boxes that recur in at least `ego_min_recurrence` of a sequence's frames are dropped before anything else (`estimate_ego_mask`).
-3. **Placing each sighting.** The polygon's horizontal centre gives a bearing; its lowest point and `camera_height_m` give a range. Sightings outside `min_range_m` to `max_range_m` are discarded.
-4. **Sightings become objects.** Sightings within `cluster_radius_m` are one object. Objects seen from two or more cameras are triangulated (`localization='triangulated'`); the rest keep the single-view estimate (`'single_view'`).
+3. **Each sighting becomes a ray.** The polygon's centre column and Mapillary's full camera pose give a bearing; its lowest point and `camera_height_m` give a ground-contact range, which is only a prior. Nested duplicate outlines and the two halves of a panorama seam are dropped frame by frame.
+4. **Tracking and triangulation.** Within each sequence, detections are linked frame to frame by bearing continuity and each track is triangulated robustly from its rays. A track whose rays disagree, or whose ground ranges contradict the intersection, was a moving vehicle and is dropped, as is anything on the line the camera drove. Tracks and single views are then merged with a covariance-aware gate, so a car seen from two passes becomes one object while two cars seen in the same frame never do. Objects carry `localization` (`'triangulated'` or `'single_view'`), `position_sigma_m`, `parallax_deg` and `n_images`.
+5. **Pieces of a neighbour are folded in.** Where vehicles line up along the line of sight, a driveway seen end-on, the tracker can slide from one to the next, and a detector can cut one car in two past a pole. The second object that leaves is judged on what its sightings show: when its closest sightings point at a better-located neighbour, at its range, it is folded in. An object never seen within 20 m is not trusted on its own whatever its parallax, because ground ranges read from that far are off by a third, and joins the close pass it points at. On by default (`merge_pieces_of_neighbours`).
+6. **Repeated passes are reconciled by appearance.** With `reid=True`, objects from different sequences within `reid_max_distance_m` are compared with the image tower of CLIP ViT-B/16 on one 2048-pixel crop each and merged above a threshold picked per backbone. Only objects with a sighting at least `reid_min_width_px` wide (100 px at 2048) are compared: smaller crops score alike whether or not they show the same vehicle. Appearance only ever adds merges.
+7. **Verification.** `DetectionVerifier` (stage `VERIFY`, between cropping and analysis) shows each object's closest crops to a model and removes what is not the requested class or is less than `min_visible_fraction` visible. It writes `verify_accepted`, `verify_label`, `verify_confidence` and `verify_visible_fraction`; `keep_rejected=True` keeps the rejects flagged.
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
 | `classes` | required | `'vehicles'`, `'utility poles'`, or `'object--vehicle--truck'`. |
-| `detection_source` | `'auto'` | Mapillary detections, SAM 3 on thumbnails for classes Mapillary lacks (debris piles); `'mapillary'` or `'sam3'` force one. |
-| `frame_spacing_m` | `0.0` | Keep every frame; raise it generously in SAM 3 mode, where each frame costs an inference. |
-| `min_observations` | `1` | `2` removes single-frame noise. |
+| `detection_source` | `'auto'` | Mapillary detections, map features for static point classes, SAM 3 on thumbnails for classes Mapillary lacks (debris piles); `'mapillary'` or `'sam3'` force one. |
+| `start_date`, `end_date` | `''` | Inclusive capture-date window; use one survey at a time, since a car in the same driveway on another day may be a different car. |
+| `frame_spacing_m` | `0.0` | Keep every frame; `3.0` is plenty for triangulation. Raise it generously in SAM 3 mode, where each frame costs an inference. |
+| `min_observations` | `1` | `3` removes most noise on a survey sampled every few metres. |
+| `camera_height_m` | `2.4` | The RAPID rig; shapes the single-view range prior only. |
+| `localization_method` | `'tracks'` | `'voting'` (ray voting on a grid) and `'cluster'` (the earlier radius clustering) are kept for comparison. |
+| `merge_pieces_of_neighbours` | `True` | Step 5. |
+| `reid`, `reid_model`, `reid_min_similarity` | `False`, CLIP ViT-B/16, per backbone (0.89 CLIP, 0.83 DINOv2) | Step 6. |
+| `reid_max_distance_m`, `reid_min_width_px`, `reid_image_size` | `6.0`, `100`, `'2048'` | Which objects appearance may compare, and the thumbnail its crops come from. |
+| `max_range_m`, `max_single_view_range_m` | `60.0`, `30.0` | Farthest reported position; farthest single view kept. |
+| `witness_radius_m` | `12.0` | Weak estimates that nearby same-day frames should have seen but did not are dropped. |
 | `ego_filter`, `ego_min_recurrence` | `True`, `0.5` | Survey-vehicle removal. |
 | `frame_batch_size`, `simplify_tolerance` | `200`, `0.002` | Bound memory on city-wide runs; outlines are simplified on arrival. |
-| `max_range_m`, `min_area_fraction` | `30.0`, `0.0004` | Drop distant and tiny detections. |
 
-Each object is a point `PhysicalAsset` with `asset_type`, `localization`, `n_observations`, `confidence` and the sightings as `Observation` dictionaries under `attributes['observations']`. `MapillaryObjectImageExtractor` reads those records, downloads each source image once at `image_size`, crops every object seen in it and releases it. Crop properties include `image_id`, `captured_at`, `label`, `confidence`, `range_m`, `bearing`, `crop_box` and `source_image_size`.
+Each object is a point `PhysicalAsset` with `asset_type`, `localization`, `n_observations`, `n_images`, `position_sigma_m`, `parallax_deg` and the sightings as `Observation` dictionaries under `attributes['observations']`. `MapillaryObjectImageExtractor` reads those records, downloads each source image once at `image_size`, crops every object seen in it and releases it. Crop properties include `image_id`, `captured_at`, `label`, `confidence`, `range_m`, `bearing`, `crop_box` and `source_image_size`.
 
-Sizing a run: the 1 km Spokane neighbourhood above takes about 20 minutes and 1.5 GB of RAM for roughly 1,300 vehicles; the whole survey (116,000 frames after thinning) needs about 75 minutes just to read detections.
+Sizing a run: the 1 km Spokane neighbourhood above, restricted to the August 2026 survey (5,250 frames after thinning), takes about 6 minutes and 1.3 GB of RAM for roughly 650 vehicles before verification and about 450 after; most of the time is reading detections from the Graph API. The whole survey (116,000 frames after thinning) needs about 75 minutes just to read detections.
 
 ## Common pitfalls
 
@@ -145,7 +158,9 @@ Sizing a run: the 1 km Spokane neighbourhood above takes about 20 minutes and 1.
 - **Mapillary returns nothing.** Check the date strings (`YYYY-MM-DD`), and try `filter_rapid_only=False` outside RAPID survey areas.
 - **`strict_content_filter=True` skips everything.** The asset type must be in Mapillary's vocabulary; supply `asset_type_mapping` or a `label_mapper`.
 - **The survey car shows up as hundreds of vehicles.** Keep `ego_filter=True`; the filter needs sequences of several frames, so do not thin to a handful.
-- **Too many `single_view` objects.** Lower `frame_spacing_m` or raise `min_observations` to 2; filter with `filter_by_attribute('localization', 'triangulated')`.
+- **Too many `single_view` objects.** Lower `frame_spacing_m` or raise `min_observations` to 3; filter with `filter_by_attribute('localization', 'triangulated')`.
+- **The same vehicle is reported twice a few metres apart.** Within one pass this is a split outline or a track that slid onto a neighbour, which the default `merge_pieces_of_neighbours` folds in; check `position_sigma_m` and `parallax_deg` of the survivors. Across passes with a GPS offset larger than the merge gate, turn on `reid=True`. Across survey days, restrict `start_date` and `end_date` to one survey instead: the package never assumes a car stayed put.
+- **`DetectionVerifier` removed real vehicles.** It rejects anything less than half visible by default; lower `min_visible_fraction` or pass `keep_rejected=True` and inspect `verify_label`.
 - **Memory grows on large regions.** Narrow the region or dates first; keep `frame_batch_size` and `simplify_tolerance` at their defaults.
 - **Analyzer sees both surveys.** Use `image_filter` on the save path or image ID to pick one date window.
 - **Bing Streetside.** Not available without a key; only Bing aerial tiles are keyless.
