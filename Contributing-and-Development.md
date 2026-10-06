@@ -55,16 +55,29 @@ Source files carry the BSD-3-Clause header, a `Contributors:` list and a `Last u
 make test             # or: python -m pytest
 ```
 
-`[tool.pytest.ini_options]` adds `-ra -q --cov=rapidtools --cov-report=term-missing`, so every run prints a coverage summary. Tests live in `tests/`, one module per component (`test_image_analyzers.py`, `test_gui_server.py`, `test_mapillary_client.py`, ...).
+`[tool.pytest.ini_options]` adds `-ra -q --cov=rapidtools --cov-report=term-missing`, so every run ends with a coverage table that lists the uncovered lines of each module. The suite is 44 modules and about 1,200 tests; coverage sits at 99% of the package's statements, and the badge in the README is updated from the Ubuntu / Python 3.11 cell of the CI matrix.
+
+Most modules test one component and are named after it (`test_image_analyzers.py`, `test_gui_server.py`, `test_mapillary_client.py`, ...). A few cut across components:
+
+| Module | What it holds |
+| --- | --- |
+| `test_edge_cases.py` | Error branches and fallbacks of the street-level modules: the duplicate resolver's unreadable crops, failed model calls and cancellation; the verifier's odd confidence and range values; the re-identification loader for both the CLIP and the DINOv2 branches; localisation and tracking helpers fed parallel rays, sightings without a ground position, rays that meet beyond the range limit, wandering and phantom tracks, singular merge gates. |
+| `test_coverage_gaps.py` | Small fallbacks of otherwise well-covered modules: outline parsing, GUI server helpers, workflow model listing, prompt builder helpers, image asset parsing, provider rejections in the analyzer. |
+| `test_api_harmonization.py` | Public names, lazy imports and deprecation shims of `rapidtools`. |
+| `test_cancellation.py` | Every long-running component honours its `cancel_event`. |
+
+Put a new test next to the component it exercises; use the cross-cutting modules only for a branch that needs a fixture the component's own module does not have.
 
 The suite is offline and never downloads model weights:
 
-- `tests/conftest.py` has an autouse fixture, `_no_huggingface_login`, that replaces `rapidtools.auth.get_token` with a stub returning a test token and `rapidtools.models.local_base.ensure_huggingface_login` with `lambda: True`, so nothing contacts the Hugging Face Hub or the token registry.
-- Local model tests (`tests/test_models_local.py`) monkeypatch the processor and model loaders with fakes (`FakeProcessor.from_pretrained` and friends), so `transformers` never loads a checkpoint.
-- HTTP calls to providers and tile servers are answered by `requests-mock` fixtures.
+- `tests/conftest.py` has an autouse fixture, `_no_huggingface_login`, that replaces `rapidtools.auth.get_token` with a stub returning a test token and `rapidtools.models.local_base.ensure_huggingface_login` with `lambda: True`. Because a token is always "cached", the real `ensure_huggingface_login` (which the re-identification embedder imports from `rapidtools.auth`) also returns `True` without contacting the Hugging Face Hub or the token registry.
+- Local model tests (`tests/test_models_local.py`) monkeypatch the processor and model loaders with fakes (`FakeProcessor.from_pretrained` and friends), so `transformers` never loads a checkpoint. `tests/test_street_objects.py` passes a `FakeSAM3` that returns fixed masks. The re-identification test in `tests/test_edge_cases.py` goes one step further and injects fake `torch` and `transformers` modules into `sys.modules` that expose only what the loader touches (`AutoConfig`, `AutoModel`, `CLIPVisionModelWithProjection`, `AutoImageProcessor`, `inference_mode`), so the loader runs end to end in milliseconds.
+- HTTP calls to providers and tile servers are answered by `requests-mock` fixtures, or by small fake clients such as the `FakeClient` in `tests/test_street_objects.py`, which serves canned images, detections and pixels for a synthetic survey.
+- Vision-language models are stand-ins with a `run_inference` method that answer from the image file name or a script; a `judge` callable does the same for the duplicate resolver.
 - A second autouse fixture, `_restore_package_logger`, undoes any `configure_logging()` call a test or the GUI CLI performed, so logger state does not leak between tests.
+- Rasters, GeoJSON, shapefiles and crops are built in `tmp_path`; the only committed fixtures are the small files under `tests/mapillary_images`.
 
-Follow the same pattern for new tests: patch the network boundary, never call out to a real service, and keep fixtures deterministic.
+Follow the same pattern for new tests: patch the network boundary, never call out to a real service, and keep fixtures deterministic. Do not let a change lower the coverage total; when a branch is hard to reach through the public API, test the helper directly rather than leaving it uncovered. `make coverage` writes an HTML report to `htmlcov/` for finding what a change left out. The documentation's [Development and testing](https://rapid-facility.github.io/rAPIdtools/development.html) page has the same material.
 
 ## Continuous integration
 
