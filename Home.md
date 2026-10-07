@@ -33,6 +33,7 @@ The [documentation site](https://rapid-facility.github.io/rAPIdtools/) is genera
 ## Project links
 
 - Source and issues: [github.com/RAPID-Facility/rAPIdtools](https://github.com/RAPID-Facility/rAPIdtools)
+- Feedback and feature requests: [request a feature](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=feature_request.yml), [report a bug](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=bug_report.yml) or [send feedback / ask a question](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=feedback.yml); the [documentation's feedback page](https://rapid-facility.github.io/rAPIdtools/feedback.html) explains what happens next
 - Releases on PyPI: [pypi.org/project/rapidtools](https://pypi.org/project/rapidtools/)
 - Changelog: [CHANGELOG.md](https://github.com/RAPID-Facility/rAPIdtools/blob/main/CHANGELOG.md)
 - How to cite: [CITATION.cff](https://github.com/RAPID-Facility/rAPIdtools/blob/main/CITATION.cff)
