@@ -118,4 +118,24 @@ No. The token protects the app, not the transport, which is plain HTTP. Keep the
 Local model wrappers call `ensure_huggingface_login()` and load the checkpoint on first use. The repository's own tests avoid this by patching `rapidtools.auth.get_token` and `rapidtools.models.local_base.ensure_huggingface_login` in `tests/conftest.py` and by substituting fake processors and models; do the same in your tests. See [[Contributing and Development]].
 
 **A model, prompt or component I need is not covered here.**
-[[Supported Models]] lists every backend and its options; [[Vision-Language Models]] covers prompting; the changelog's `Unreleased` section lists behaviour that changed since the last release, such as the retry policy and `ModelOutput.failure()`. For anything else open an issue on GitHub with the message, the command and the rapidtools version.
+[[Supported Models]] lists every backend and its options; [[Vision-Language Models]] covers prompting; the changelog's `Unreleased` section lists behaviour that changed since the last release, such as the retry policy and `ModelOutput.failure()`. For anything else, get in touch as described in the next section, with the message, the command and the rapidtools version.
+
+## Still stuck? Get in touch
+
+Short notes are as welcome as long ones. There are two ways to reach us, depending on whether you use GitHub; the [feedback page](https://rapid-facility.github.io/rAPIdtools/feedback.html) of the documentation has the same routes.
+
+### Without a GitHub account
+
+Email is all you need: [uwrapid@uwrapid.org](mailto:uwrapid@uwrapid.org?subject=rAPIdtools%20feedback). Send the error message, the command or script, the rapidtools version (`python -c "import rapidtools; print(rapidtools.__version__)"`), your operating system, and what you expected to happen; a screenshot of the GUI helps. A maintainer will answer and, with your agreement, turn the message into a GitHub issue so others with the same problem can find the fix. Leave API keys and access tokens out of the message.
+
+### With a GitHub account
+
+The three forms below open an issue on the project's GitHub page, where other users can see it, add to it and follow the fix. **They need a GitHub account**: clicking a link asks you to sign in first, and GitHub offers to create a free account on that page. If you would rather not, use the email route above.
+
+| I want to... | Open |
+|---|---|
+| Report something that fails or gives a wrong result | [Bug report](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=bug_report.yml) |
+| Ask for a capability that is missing | [Feature request](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=feature_request.yml) |
+| Ask a question, or say what worked and what did not | [Feedback or question](https://github.com/RAPID-Facility/rAPIdtools/issues/new?template=feedback.yml) |
+
+Suspected security problems are handled privately, never in a public issue: open a [security advisory](https://github.com/RAPID-Facility/rAPIdtools/security/advisories/new) with a GitHub account, or email the address above with "security" in the subject.
